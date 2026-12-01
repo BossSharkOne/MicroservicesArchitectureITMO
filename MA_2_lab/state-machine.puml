@@ -1,0 +1,42 @@
+@startuml
+title State Machine — Booking Saga, вариант 997
+hide empty description
+state RESERVING
+state PAYING
+state ISSUING
+state RESOLVING_TICKET
+state REFUNDING
+state RELEASING
+state CONFIRMED
+state CANCELLED
+[*] --> RESERVING : CreateBooking / ReserveSeat
+RESERVING --> PAYING : SeatReserved [до дедлайна] / ChargePayment
+RESERVING --> RELEASING : SeatRejected или deadline / ReleaseSeat
+PAYING --> PAYING : timeout / retry ChargePayment
+PAYING --> ISSUING : PaymentCharged / IssueTicket
+PAYING --> RELEASING : PaymentRejected / ReleaseSeat
+ISSUING --> CONFIRMED : TicketIssued
+ISSUING --> RESOLVING_TICKET : timeout или TicketRejected / AbortTicketIssue
+RESOLVING_TICKET --> RESOLVING_TICKET : timeout / retry AbortTicketIssue
+RESOLVING_TICKET --> CONFIRMED : TicketIssued
+RESOLVING_TICKET --> REFUNDING : TicketIssueAborted / RefundPayment
+REFUNDING --> REFUNDING : timeout или ошибка / retry RefundPayment
+REFUNDING --> RELEASING : PaymentRefunded / ReleaseSeat
+RELEASING --> RELEASING : timeout или ошибка / retry ReleaseSeat
+RELEASING : SeatReserved / игнорировать; продолжить ReleaseSeat
+RELEASING --> CANCELLED : SeatReleased / CancelBooking
+CANCELLED : SeatReserved / игнорировать устаревший результат
+note right of RESERVING
+  Дедлайн и результат сериализуются
+  в локальной транзакции Booking.
+  Просроченный результат не запускает оплату.
+end note
+note right of REFUNDING
+  При исчерпании автоматических повторов:
+  сигнал оператору; состояние не меняется.
+end note
+note bottom of CANCELLED
+  Терминальные состояния сохраняются.
+  Дубли не запускают новые операции.
+end note
+@enduml
