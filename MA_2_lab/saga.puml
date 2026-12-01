@@ -32,9 +32,9 @@ if (Резервирование подтверждено до дедлайна?
    stop
   else (нет)
    :AbortTicketIssue (RESOLVING_TICKET);
-   while (Результат выпуска установлен?) is (нет)
-    :Повторить AbortTicketIssue;
-   endwhile (да)
+   while (Результат выпуска неизвестен?) is (да)
+    :Повторить AbortTicketIssue с тем же ключом;
+   endwhile (нет)
    if (Билет уже выпущен?) then (да)
     :ConfirmBooking (CONFIRMED);
     stop

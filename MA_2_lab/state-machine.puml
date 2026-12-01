@@ -1,59 +1,41 @@
 @startuml
 skinparam backgroundColor #FFFFFF
-skinparam monochrome true
-skinparam defaultFontColor #202020
 skinparam shadowing false
 skinparam defaultFontName SansSerif
-skinparam defaultFontSize 15
-skinparam ArrowColor #333333
-skinparam NoteBackgroundColor #F4F4F4
-skinparam NoteBorderColor #555555
-skinparam sequence {
-  ParticipantBackgroundColor #F5F5F5
-  ParticipantBorderColor #333333
-  ActorBorderColor #333333
-  LifeLineBorderColor #777777
-  GroupBackgroundColor #FFFFFF
-  GroupHeaderFontSize 14
-  MessageAlign center
+skinparam defaultFontSize 16
+skinparam ArrowColor #222222
+skinparam ArrowThickness 1.3
+skinparam nodesep 95
+skinparam ranksep 110
+skinparam state {
+ BackgroundColor #F5F5F5
+ BorderColor #222222
+ FontColor #202020
 }
 hide empty description
 state RESERVING
 state PAYING
 state ISSUING
+state CONFIRMED
 state RESOLVING_TICKET
 state REFUNDING
 state RELEASING
-state CONFIRMED
 state CANCELLED
-[*] --> RESERVING : CreateBooking / ReserveSeat
-RESERVING --> PAYING : SeatReserved [до дедлайна] / ChargePayment
-RESERVING --> RELEASING : SeatRejected или deadline / ReleaseSeat
-PAYING --> PAYING : timeout / retry ChargePayment
-PAYING --> ISSUING : PaymentCharged / IssueTicket
-PAYING --> RELEASING : PaymentRejected / ReleaseSeat
-ISSUING --> CONFIRMED : TicketIssued / ConfirmBooking
-ISSUING --> RESOLVING_TICKET : timeout или TicketRejected / AbortTicketIssue
-RESOLVING_TICKET --> RESOLVING_TICKET : timeout / retry AbortTicketIssue
-RESOLVING_TICKET --> CONFIRMED : TicketIssued / ConfirmBooking
-RESOLVING_TICKET --> REFUNDING : TicketIssueAborted / RefundPayment
-REFUNDING --> REFUNDING : timeout или ошибка / retry RefundPayment
-REFUNDING --> RELEASING : PaymentRefunded / ReleaseSeat
-RELEASING --> RELEASING : timeout или ошибка / retry ReleaseSeat
-RELEASING : SeatReserved / игнорировать; продолжить ReleaseSeat
-RELEASING --> CANCELLED : SeatReleased / CancelBooking
-CANCELLED : SeatReserved / игнорировать устаревший результат
-note right of RESERVING
-  Дедлайн и результат сериализуются
-  в локальной транзакции Booking.
-  Просроченный результат не запускает оплату.
-end note
-note right of REFUNDING
-  При исчерпании автоматических повторов:
-  сигнал оператору; состояние не меняется.
-end note
-note bottom of CANCELLED
-  Терминальные состояния сохраняются.
-  Дубли не запускают новые операции.
-end note
+[*] -down-> RESERVING : CreateBooking / ReserveSeat
+RESERVING -down-> PAYING : SeatReserved [до дедлайна]\n/ ChargePayment
+PAYING -down-> ISSUING : PaymentCharged\n/ IssueTicket
+ISSUING -down-> CONFIRMED : TicketIssued\n/ ConfirmBooking
+ISSUING -right-> RESOLVING_TICKET : timeout или TicketRejected\n/ AbortTicketIssue
+RESOLVING_TICKET -down-> REFUNDING : TicketIssueAborted\n/ RefundPayment
+RESOLVING_TICKET --> CONFIRMED : TicketIssued\n/ ConfirmBooking
+REFUNDING -down-> RELEASING : PaymentRefunded\n/ ReleaseSeat
+RESERVING --> RELEASING : SeatRejected или deadline\n/ ReleaseSeat
+PAYING --> RELEASING : PaymentRejected\n/ ReleaseSeat
+RELEASING -down-> CANCELLED : SeatReleased\n/ CancelBooking
+PAYING : timeout / retry ChargePayment
+RESOLVING_TICKET : timeout / retry AbortTicketIssue
+REFUNDING : timeout или ошибка / retry RefundPayment
+RELEASING : timeout или ошибка / retry ReleaseSeat
+RELEASING : SeatReserved / игнорировать
+CANCELLED : SeatReserved / игнорировать
 @enduml
