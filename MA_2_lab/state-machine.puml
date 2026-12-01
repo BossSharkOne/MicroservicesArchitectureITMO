@@ -1,4 +1,22 @@
 @startuml
+skinparam backgroundColor #FFFFFF
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName SansSerif
+skinparam defaultFontSize 15
+skinparam ArrowColor #333333
+skinparam TitleFontSize 19
+skinparam NoteBackgroundColor #F4F4F4
+skinparam NoteBorderColor #555555
+skinparam sequence {
+  ParticipantBackgroundColor #F5F5F5
+  ParticipantBorderColor #333333
+  ActorBorderColor #333333
+  LifeLineBorderColor #777777
+  GroupBackgroundColor #FFFFFF
+  GroupHeaderFontSize 14
+  MessageAlign center
+}
 title State Machine — Booking Saga, вариант 997
 hide empty description
 state RESERVING
