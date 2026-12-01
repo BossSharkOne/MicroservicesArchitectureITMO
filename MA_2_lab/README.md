@@ -51,28 +51,31 @@ flowchart TD
 
 ## Результаты работы
 
+### 1. Диаграмма последовательности (Sequence Diagram)
+
+[Исходный код PlantUML](sequence.puml)
+
+![Диаграмма последовательности](diagrams/sequence.png)
+
+### 2. Saga
+
+[Исходный код PlantUML](saga.puml)
+
+![Алгоритм Saga](diagrams/saga.png)
+
+### 3. Диаграмма состояний (State Machine)
+
+[Исходный код PlantUML](state-machine.puml)
+
+![Диаграмма состояний](diagrams/state-machine.png)
+
+### 4. Документация
+
 | Файл | Содержание |
 |---|---|
-| [`sequence.puml`](sequence.puml) | Диаграмма последовательности |
-| [`saga.puml`](saga.puml) | Алгоритм Saga и компенсаций |
-| [`state-machine.puml`](state-machine.puml) | Диаграмма состояний Booking |
-| [`consistency.md`](consistency.md) | Владельцы данных, согласованность, идемпотентность |
-| [`failure-scenarios.md`](failure-scenarios.md) | Причины, последствия, обнаружение и восстановление после отказов |
-| [`ADR.md`](ADR.md) | Архитектурное решение и альтернативы |
-
-## UML-диаграммы
-
-### Sequence Diagram
-
-![Диаграмма последовательности](diagrams/sequence.svg)
-
-### Saga
-
-![Алгоритм Saga](diagrams/saga.svg)
-
-### State Machine
-
-![Диаграмма состояний](diagrams/state-machine.svg)
+| [consistency.md](consistency.md) | Владельцы данных, согласованность, идемпотентность |
+| [failure-scenarios.md](failure-scenarios.md) | Причины, последствия, обнаружение и восстановление после отказов |
+| [ADR.md](ADR.md) | Архитектурное решение и альтернативы |
 
 ## Итог
 

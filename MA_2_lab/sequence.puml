@@ -1,6 +1,8 @@
 @startuml
 skinparam backgroundColor #FFFFFF
-skinparam monochrome true
+skinparam monochrome false
+skinparam defaultFontColor #202020
+skinparam backgroundColor #FFFFFF
 skinparam shadowing false
 skinparam defaultFontName SansSerif
 skinparam defaultFontSize 15
@@ -17,97 +19,79 @@ skinparam sequence {
   GroupHeaderFontSize 14
   MessageAlign center
 }
-title Вариант 997 — покупка места на поезд
+hide footbox
 actor Client as C
 participant Booking as B
-queue "Message Broker" as Q
 participant Seat as S
 participant Payment as P
 participant Ticket as T
 note over B,T
 Каждый сервис: собственная БД, локальная транзакция,
-Inbox/Outbox. Команды и результаты проходят через брокер.
+Inbox/Outbox. Стрелки между сервисами обозначают сообщения через брокер.
 Повторы используют тот же operationId.
 end note
 C -> B: POST /bookings (Idempotency-Key)
 B -> B: CreateBooking + Outbox (RESERVING)
 B --> C: 202 Accepted, bookingId
-B ->> Q: ReserveSeat
-Q ->> S: ReserveSeat
+B ->> S: ReserveSeat
 alt Резервирование подтверждено до дедлайна
  S -> S: Атомарно занять место
- S ->> Q: SeatReserved
- Q ->> B: SeatReserved
+ S ->> B: SeatReserved
  B -> B: PAYING
- B ->> Q: ChargePayment
- Q ->> P: ChargePayment
+ B ->> P: ChargePayment
  P -> P: Списание с ключом операции
  alt Ответ оплаты потерян / timeout
   loop До достоверного результата
-   B ->> Q: ChargePayment (тот же operationId)
-   Q ->> P: ChargePayment
+   B ->> P: ChargePayment (тот же operationId)
    P -> P: Проверить результат у провайдера
   end
  end
  alt Оплата подтверждена
-  P ->> Q: PaymentCharged
-  Q ->> B: PaymentCharged
+  P ->> B: PaymentCharged
   B -> B: ISSUING
-  B ->> Q: IssueTicket
-  Q ->> T: IssueTicket
+  B ->> T: IssueTicket
   alt Билет подтвержден
-   T ->> Q: TicketIssued
-   Q ->> B: TicketIssued
+   T ->> B: TicketIssued
    B -> B: ConfirmBooking (CONFIRMED)
   else Ticket недоступен / результат неизвестен
    B -> B: RESOLVING_TICKET
    loop До достоверного результата
-    B ->> Q: AbortTicketIssue
-    Q ->> T: AbortTicketIssue
+    B ->> T: AbortTicketIssue
    end
    T -> T: Атомарно: проверить билет\nили запретить выпуск
    alt Билет уже выпущен
-    T ->> Q: TicketIssued
-    Q ->> B: TicketIssued
+    T ->> B: TicketIssued
     B -> B: ConfirmBooking (CONFIRMED)
    else Выпуск запрещен
-    T ->> Q: TicketIssueAborted
-    Q ->> B: TicketIssueAborted
+    T ->> B: TicketIssueAborted
     B -> B: REFUNDING
-    B ->> Q: RefundPayment
-    Q ->> P: RefundPayment
+    B ->> P: RefundPayment
     P -> P: Возврат с ключом операции
-    P ->> Q: PaymentRefunded
-    Q ->> B: PaymentRefunded
+    P ->> B: PaymentRefunded
     B -> B: RELEASING
    end
   end
  else Окончательный отказ оплаты
-  P ->> Q: PaymentRejected
-  Q ->> B: PaymentRejected
+  P ->> B: PaymentRejected
   B -> B: RELEASING
  end
 else Отказ резервирования или timeout
  opt Явный отказ резервирования
-  S ->> Q: SeatRejected
-  Q ->> B: SeatRejected
+  S ->> B: SeatRejected
  end
  B -> B: RELEASING
 end
 opt Состояние RELEASING
- B ->> Q: ReleaseSeat
+ B ->> S: ReleaseSeat
  opt Запоздалый SeatReserved
-  S ->> Q: SeatReserved
-  Q ->> B: SeatReserved
+  S ->> B: SeatReserved
   B -> B: Игнорировать; не начинать оплату
  end
- Q ->> S: ReleaseSeat
  S -> S: Освободить свой резерв и\nзапретить позднее резервирование
- S ->> Q: SeatReleased
- Q ->> B: SeatReleased
+ S ->> B: SeatReleased
  B -> B: CancelBooking (CANCELLED)
  opt Запоздалый SeatReserved после отмены
-  Q ->> B: SeatReserved
+  S ->> B: SeatReserved
   B -> B: Игнорировать устаревший результат
  end
 end

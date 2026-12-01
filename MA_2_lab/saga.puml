@@ -1,6 +1,8 @@
 @startuml
 skinparam backgroundColor #FFFFFF
 skinparam monochrome true
+skinparam defaultFontColor #202020
+skinparam backgroundColor #FFFFFF
 skinparam shadowing false
 skinparam defaultFontName SansSerif
 skinparam defaultFontSize 15
@@ -17,7 +19,6 @@ skinparam sequence {
   GroupHeaderFontSize 14
   MessageAlign center
 }
-title Saga — покупка места на поезд, вариант 997
 start
 :CreateBooking (RESERVING);
 :ReserveSeat;
