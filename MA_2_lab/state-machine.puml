@@ -2,12 +2,10 @@
 skinparam backgroundColor #FFFFFF
 skinparam monochrome true
 skinparam defaultFontColor #202020
-skinparam backgroundColor #FFFFFF
 skinparam shadowing false
 skinparam defaultFontName SansSerif
 skinparam defaultFontSize 15
 skinparam ArrowColor #333333
-skinparam TitleFontSize 19
 skinparam NoteBackgroundColor #F4F4F4
 skinparam NoteBorderColor #555555
 skinparam sequence {

@@ -2,19 +2,22 @@
 skinparam backgroundColor #FFFFFF
 skinparam monochrome false
 skinparam defaultFontColor #202020
-skinparam backgroundColor #FFFFFF
 skinparam shadowing false
 skinparam defaultFontName SansSerif
 skinparam defaultFontSize 15
-skinparam ArrowColor #333333
-skinparam TitleFontSize 19
+skinparam ArrowColor #222222
+skinparam ArrowThickness 1.5
+skinparam ParticipantPadding 24
+skinparam BoxPadding 10
 skinparam NoteBackgroundColor #F4F4F4
 skinparam NoteBorderColor #555555
 skinparam sequence {
   ParticipantBackgroundColor #F5F5F5
   ParticipantBorderColor #333333
   ActorBorderColor #333333
-  LifeLineBorderColor #777777
+  LifeLineBorderColor #222222
+  LifeLineBackgroundColor #D9D9D9
+  LifeLineBorderThickness 2
   GroupBackgroundColor #FFFFFF
   GroupHeaderFontSize 14
   MessageAlign center
@@ -31,68 +34,107 @@ Inbox/Outbox. Стрелки между сервисами обозначают 
 Повторы используют тот же operationId.
 end note
 C -> B: POST /bookings (Idempotency-Key)
+activate B
 B -> B: CreateBooking + Outbox (RESERVING)
+deactivate B
 B --> C: 202 Accepted, bookingId
 B ->> S: ReserveSeat
 alt Резервирование подтверждено до дедлайна
+ activate S
  S -> S: Атомарно занять место
+ deactivate S
  S ->> B: SeatReserved
+ activate B
  B -> B: PAYING
+ deactivate B
  B ->> P: ChargePayment
+ activate P
  P -> P: Списание с ключом операции
+ deactivate P
  alt Ответ оплаты потерян / timeout
   loop До достоверного результата
    B ->> P: ChargePayment (тот же operationId)
+   activate P
    P -> P: Проверить результат у провайдера
+   deactivate P
   end
  end
  alt Оплата подтверждена
   P ->> B: PaymentCharged
+  activate B
   B -> B: ISSUING
+  deactivate B
   B ->> T: IssueTicket
   alt Билет подтвержден
    T ->> B: TicketIssued
+   activate B
    B -> B: ConfirmBooking (CONFIRMED)
+   deactivate B
   else Ticket недоступен / результат неизвестен
+   activate B
    B -> B: RESOLVING_TICKET
-   loop До достоверного результата
-    B ->> T: AbortTicketIssue
+   deactivate B
+   B ->> T: AbortTicketIssue
+   loop При отсутствии достоверного результата
+    B ->> T: AbortTicketIssue (тот же operationId)
    end
+   activate T
    T -> T: Атомарно: проверить билет\nили запретить выпуск
+   deactivate T
    alt Билет уже выпущен
     T ->> B: TicketIssued
+    activate B
     B -> B: ConfirmBooking (CONFIRMED)
+    deactivate B
    else Выпуск запрещен
     T ->> B: TicketIssueAborted
+    activate B
     B -> B: REFUNDING
+    deactivate B
     B ->> P: RefundPayment
+    activate P
     P -> P: Возврат с ключом операции
+    deactivate P
     P ->> B: PaymentRefunded
+    activate B
     B -> B: RELEASING
+    deactivate B
    end
   end
  else Окончательный отказ оплаты
   P ->> B: PaymentRejected
+  activate B
   B -> B: RELEASING
+  deactivate B
  end
 else Отказ резервирования или timeout
  opt Явный отказ резервирования
   S ->> B: SeatRejected
  end
+ activate B
  B -> B: RELEASING
+ deactivate B
 end
 opt Состояние RELEASING
  B ->> S: ReleaseSeat
  opt Запоздалый SeatReserved
   S ->> B: SeatReserved
+  activate B
   B -> B: Игнорировать; не начинать оплату
+  deactivate B
  end
+ activate S
  S -> S: Освободить свой резерв и\nзапретить позднее резервирование
+ deactivate S
  S ->> B: SeatReleased
+ activate B
  B -> B: CancelBooking (CANCELLED)
+ deactivate B
  opt Запоздалый SeatReserved после отмены
   S ->> B: SeatReserved
+  activate B
   B -> B: Игнорировать устаревший результат
+  deactivate B
  end
 end
 note over B,T
