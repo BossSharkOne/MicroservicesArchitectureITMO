@@ -1,4 +1,6 @@
+
 name: Render PlantUML - Lab 2
+
 on:
   push:
     branches: [main]
@@ -6,32 +8,75 @@ on:
       - 'MA_2_lab/**/*.puml'
       - '.github/workflows/main.yml'
   workflow_dispatch:
+
 permissions:
   contents: write
+
 concurrency:
   group: plantuml-lab2
   cancel-in-progress: true
+
 jobs:
   render:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y plantuml graphviz imagemagick
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y plantuml graphviz imagemagick
+
+      - name: Check PlantUML syntax
+        run: |
+          plantuml -version
+          failed=0
+
+          for file in MA_2_lab/*.puml; do
+            echo "Checking $file"
+
+            if plantuml -stdrpt:1 -checkonly -charset UTF-8 "$file"; then
+              echo "OK: $file"
+            else
+              echo "::error file=$file::PlantUML syntax error"
+              failed=1
+            fi
+          done
+
+          exit "$failed"
+
       - name: Generate diagrams
         run: |
           mkdir -p MA_2_lab/diagrams
-          plantuml -failfast2 -charset UTF-8 -tpng -o diagrams MA_2_lab/*.puml
+
+          for file in MA_2_lab/*.puml; do
+            echo "Rendering $file"
+            plantuml -stdrpt:1 -charset UTF-8 -tpng -o diagrams "$file"
+          done
+
+      - name: Validate and normalize images
+        run: |
           for name in sequence sequence-full sequence-ticket sequence-seat sequence-payment saga state-machine; do
             file="MA_2_lab/diagrams/$name.png"
-            test -s "$file"
+
+            if [ ! -s "$file" ]; then
+              echo "::error::Missing diagram: $file"
+              exit 1
+            fi
+
             convert "$file" -background white -alpha remove -alpha off "$file"
+            echo "OK: $file"
           done
+
       - name: Commit diagrams
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git add MA_2_lab/diagrams/
+
           if ! git diff --cached --quiet; then
             git commit -m "Update UML diagrams"
             git push
