@@ -5,7 +5,7 @@ skinparam defaultFontName SansSerif
 skinparam defaultFontSize 16
 skinparam defaultFontColor #202020
 skinparam ArrowColor #222222
-skinparam ArrowThickness 1.5
+skinparam ArrowThickness 1
 skinparam ParticipantPadding 26
 skinparam sequence {
  ParticipantBackgroundColor #F5F5F5
@@ -34,6 +34,7 @@ activate S
 S -> S: Атомарно занять место
 S ->> B: SeatReserved
 deactivate S
+B -> B: Начать локальную обработку
 activate B
 B -> B: PAYING + Outbox
 deactivate B
@@ -42,6 +43,7 @@ activate P
 P -> P: Списание с ключом операции
 P ->> B: PaymentCharged
 deactivate P
+B -> B: Начать локальную обработку
 activate B
 B -> B: ISSUING + Outbox
 deactivate B
@@ -50,6 +52,7 @@ activate T
 T -> T: Сохранить электронный билет
 T ->> B: TicketIssued
 deactivate T
+B -> B: Начать локальную обработку
 activate B
 B -> B: ConfirmBooking\nCONFIRMED
 deactivate B
@@ -66,7 +69,7 @@ skinparam defaultFontName SansSerif
 skinparam defaultFontSize 16
 skinparam defaultFontColor #202020
 skinparam ArrowColor #222222
-skinparam ArrowThickness 1.5
+skinparam ArrowThickness 1
 skinparam ParticipantPadding 26
 skinparam sequence {
  ParticipantBackgroundColor #F5F5F5
@@ -87,6 +90,7 @@ participant Ticket as T
 note over B,T: Предусловие: ISSUING; место занято, оплата списана
 B ->> T: IssueTicket
 ... Дедлайн выпуска ...
+B -> B: Тайм-аут выпуска билета
 activate B
 B -> B: RESOLVING_TICKET + Outbox
 deactivate B
@@ -94,6 +98,7 @@ B ->> T: AbortTicketIssue
 loop Пока результат неизвестен
  B ->> T: AbortTicketIssue (тот же operationId)
 end
+T -> T: Начать локальную обработку
 activate T
 T -> T: Проверить билет или\nатомарно запретить выпуск
 deactivate T
@@ -112,6 +117,7 @@ else Выпуск запрещён
  P -> P: Возврат с ключом операции
  P ->> B: PaymentRefunded
  deactivate P
+ B -> B: Начать локальную обработку
  activate B
  B -> B: RELEASING + Outbox
  deactivate B
@@ -120,6 +126,7 @@ else Выпуск запрещён
  S -> S: Освободить резерв и запретить повтор
  S ->> B: SeatReleased
  deactivate S
+ B -> B: Начать локальную обработку
  activate B
  B -> B: CancelBooking / CANCELLED
  deactivate B
@@ -133,7 +140,7 @@ skinparam defaultFontName SansSerif
 skinparam defaultFontSize 16
 skinparam defaultFontColor #202020
 skinparam ArrowColor #222222
-skinparam ArrowThickness 1.5
+skinparam ArrowThickness 1
 skinparam ParticipantPadding 26
 skinparam sequence {
  ParticipantBackgroundColor #F5F5F5
@@ -155,6 +162,7 @@ activate S
 S -> S: Атомарно занять место
 deactivate S
 ... Ответ задержан брокером; дедлайн истёк ...
+B -> B: Тайм-аут резервирования
 activate B
 B -> B: RELEASING + Outbox
 deactivate B
@@ -163,10 +171,12 @@ S ->> B: SeatReserved (запоздалый)
 activate B
 B -> B: Игнорировать; оплату не запускать
 deactivate B
+S -> S: Начать локальную обработку
 activate S
 S -> S: Освободить свой резерв\nи запретить поздний ReserveSeat
 S ->> B: SeatReleased
 deactivate S
+B -> B: Начать локальную обработку
 activate B
 B -> B: CancelBooking / CANCELLED
 deactivate B
@@ -185,7 +195,7 @@ skinparam defaultFontName SansSerif
 skinparam defaultFontSize 16
 skinparam defaultFontColor #202020
 skinparam ArrowColor #222222
-skinparam ArrowThickness 1.5
+skinparam ArrowThickness 1
 skinparam ParticipantPadding 26
 skinparam sequence {
  ParticipantBackgroundColor #F5F5F5
@@ -231,6 +241,7 @@ else Окончательный отказ без позднего списан�
  S -> S: Освободить резерв и запретить повтор
  S ->> B: SeatReleased
  deactivate S
+ B -> B: Начать локальную обработку
  activate B
  B -> B: CancelBooking / CANCELLED
  deactivate B
@@ -245,7 +256,7 @@ skinparam shadowing false
 skinparam defaultFontName SansSerif
 skinparam defaultFontSize 15
 skinparam ArrowColor #222222
-skinparam ArrowThickness 1.5
+skinparam ArrowThickness 1
 skinparam ParticipantPadding 24
 skinparam BoxPadding 10
 skinparam NoteBackgroundColor #F4F4F4
@@ -279,6 +290,7 @@ B --> C: 202 Accepted, bookingId
 deactivate B
 B ->> S: ReserveSeat
 alt Резервирование подтверждено до дедлайна
+ S -> S: Начать локальную обработку
  activate S
  S -> S: Атомарно занять место
  deactivate S
@@ -305,14 +317,17 @@ alt Резервирование подтверждено до дедлайна
   deactivate B
   B ->> T: IssueTicket
   alt Билет подтвержден
+   T -> T: Начать локальную обработку
    activate T
    T -> T: Сохранить электронный билет
    T ->> B: TicketIssued
    deactivate T
+   B -> B: Начать локальную обработку
    activate B
    B -> B: ConfirmBooking (CONFIRMED)
    deactivate B
   else Ticket недоступен / результат неизвестен
+   B -> B: Тайм-аут выпуска билета
    activate B
    B -> B: RESOLVING_TICKET
    deactivate B
@@ -320,6 +335,7 @@ alt Резервирование подтверждено до дедлайна
    loop При отсутствии достоверного результата
     B ->> T: AbortTicketIssue (тот же operationId)
    end
+   T -> T: Начать локальную обработку
    activate T
    T -> T: Атомарно: проверить билет\nили запретить выпуск
    deactivate T
@@ -353,6 +369,7 @@ else Отказ резервирования или timeout
  opt Явный отказ резервирования
   S ->> B: SeatRejected
  end
+ B -> B: Начать локальную обработку
  activate B
  B -> B: RELEASING
  deactivate B
@@ -365,6 +382,7 @@ opt Состояние RELEASING
   B -> B: Игнорировать; не начинать оплату
   deactivate B
  end
+ S -> S: Начать локальную обработку
  activate S
  S -> S: Освободить свой резерв и\nзапретить позднее резервирование
  deactivate S
