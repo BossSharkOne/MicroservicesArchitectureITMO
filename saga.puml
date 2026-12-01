@@ -1,0 +1,59 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName SansSerif
+skinparam defaultFontSize 15
+skinparam ArrowColor #333333
+skinparam TitleFontSize 19
+skinparam NoteBackgroundColor #F4F4F4
+skinparam NoteBorderColor #555555
+skinparam sequence {
+  ParticipantBackgroundColor #F5F5F5
+  ParticipantBorderColor #333333
+  ActorBorderColor #333333
+  LifeLineBorderColor #777777
+  GroupBackgroundColor #FFFFFF
+  GroupHeaderFontSize 14
+  MessageAlign center
+}
+title Saga — покупка места на поезд, вариант 997
+start
+:CreateBooking (RESERVING);
+:ReserveSeat;
+if (SeatReserved принят до дедлайна?) then (да)
+ :ChargePayment (PAYING);
+ while (Результат оплаты неизвестен?) is (да)
+  :Повторить ChargePayment с тем же ключом;\nсверить результат у провайдера;
+ endwhile (нет)
+ if (PaymentCharged?) then (да)
+  :IssueTicket (ISSUING);
+  if (TicketIssued подтвержден?) then (да)
+   :ConfirmBooking (CONFIRMED);
+   stop
+  else (нет)
+   :AbortTicketIssue (RESOLVING_TICKET);
+   while (Нет достоверного результата?) is (да)
+    :Повторить AbortTicketIssue;
+   endwhile (нет)
+   if (Билет уже выпущен?) then (да)
+    :ConfirmBooking (CONFIRMED);
+    stop
+   else (выпуск запрещен)
+    :RefundPayment (REFUNDING);
+    while (Нет PaymentRefunded?) is (да)
+     :Повторить RefundPayment с тем же ключом;
+    endwhile (нет)
+   endif
+  endif
+ else (окончательный отказ)
+ endif
+else (отказ или timeout)
+endif
+:ReleaseSeat (RELEASING);\nЗапретить позднее резервирование;
+while (Нет SeatReleased?) is (да)
+ :Повторить ReleaseSeat;
+endwhile (нет)
+:CancelBooking (CANCELLED);
+stop
+@enduml

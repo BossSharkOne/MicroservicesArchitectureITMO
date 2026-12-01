@@ -1,0 +1,120 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName SansSerif
+skinparam defaultFontSize 15
+skinparam ArrowColor #333333
+skinparam TitleFontSize 19
+skinparam NoteBackgroundColor #F4F4F4
+skinparam NoteBorderColor #555555
+skinparam sequence {
+  ParticipantBackgroundColor #F5F5F5
+  ParticipantBorderColor #333333
+  ActorBorderColor #333333
+  LifeLineBorderColor #777777
+  GroupBackgroundColor #FFFFFF
+  GroupHeaderFontSize 14
+  MessageAlign center
+}
+title Вариант 997 — покупка места на поезд
+actor Client as C
+participant Booking as B
+queue "Message Broker" as Q
+participant Seat as S
+participant Payment as P
+participant Ticket as T
+note over B,T
+Каждый сервис: собственная БД, локальная транзакция,
+Inbox/Outbox. Команды и результаты проходят через брокер.
+Повторы используют тот же operationId.
+end note
+C -> B: POST /bookings (Idempotency-Key)
+B -> B: CreateBooking + Outbox (RESERVING)
+B --> C: 202 Accepted, bookingId
+B ->> Q: ReserveSeat
+Q ->> S: ReserveSeat
+alt Резервирование подтверждено до дедлайна
+ S -> S: Атомарно занять место
+ S ->> Q: SeatReserved
+ Q ->> B: SeatReserved
+ B -> B: PAYING
+ B ->> Q: ChargePayment
+ Q ->> P: ChargePayment
+ P -> P: Списание с ключом операции
+ alt Ответ оплаты потерян / timeout
+  loop До достоверного результата
+   B ->> Q: ChargePayment (тот же operationId)
+   Q ->> P: ChargePayment
+   P -> P: Проверить результат у провайдера
+  end
+ end
+ alt Оплата подтверждена
+  P ->> Q: PaymentCharged
+  Q ->> B: PaymentCharged
+  B -> B: ISSUING
+  B ->> Q: IssueTicket
+  Q ->> T: IssueTicket
+  alt Билет подтвержден
+   T ->> Q: TicketIssued
+   Q ->> B: TicketIssued
+   B -> B: ConfirmBooking (CONFIRMED)
+  else Ticket недоступен / результат неизвестен
+   B -> B: RESOLVING_TICKET
+   loop До достоверного результата
+    B ->> Q: AbortTicketIssue
+    Q ->> T: AbortTicketIssue
+   end
+   T -> T: Атомарно: проверить билет\nили запретить выпуск
+   alt Билет уже выпущен
+    T ->> Q: TicketIssued
+    Q ->> B: TicketIssued
+    B -> B: ConfirmBooking (CONFIRMED)
+   else Выпуск запрещен
+    T ->> Q: TicketIssueAborted
+    Q ->> B: TicketIssueAborted
+    B -> B: REFUNDING
+    B ->> Q: RefundPayment
+    Q ->> P: RefundPayment
+    P -> P: Возврат с ключом операции
+    P ->> Q: PaymentRefunded
+    Q ->> B: PaymentRefunded
+    B -> B: RELEASING
+   end
+  end
+ else Окончательный отказ оплаты
+  P ->> Q: PaymentRejected
+  Q ->> B: PaymentRejected
+  B -> B: RELEASING
+ end
+else Отказ резервирования или timeout
+ opt Явный отказ резервирования
+  S ->> Q: SeatRejected
+  Q ->> B: SeatRejected
+ end
+ B -> B: RELEASING
+end
+opt Состояние RELEASING
+ B ->> Q: ReleaseSeat
+ opt Запоздалый SeatReserved
+  S ->> Q: SeatReserved
+  Q ->> B: SeatReserved
+  B -> B: Игнорировать; не начинать оплату
+ end
+ Q ->> S: ReleaseSeat
+ S -> S: Освободить свой резерв и\nзапретить позднее резервирование
+ S ->> Q: SeatReleased
+ Q ->> B: SeatReleased
+ B -> B: CancelBooking (CANCELLED)
+ opt Запоздалый SeatReserved после отмены
+  Q ->> B: SeatReserved
+  B -> B: Игнорировать устаревший результат
+ end
+end
+note over B,T
+При отсутствии подтверждения компенсации:
+повтор с прежним operationId; состояние сохраняется.
+end note
+C -> B: GET /bookings/{bookingId}
+B --> C: Текущий статус
+@enduml
