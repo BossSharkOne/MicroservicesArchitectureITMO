@@ -28,9 +28,9 @@ REFUNDING : timeout / повтор RefundPayment с тем же operationId
 FINALIZING_SEAT : timeout / повтор ConfirmSeat с тем же operationId
 RELEASING : timeout / повтор ReleaseSeat с тем же operationId
 
-RELEASING : поздние SeatReserved/SeatLocked / не менять Saga; Seat обеспечивает fencing
+RELEASING : поздние SeatReserved/SeatLocked / не менять Saga; Seat запрещает поздние команды
 CANCELLED : поздние результаты / игнорировать
-CONFIRMED : дубли результатов / вернуть сохранённый результат
+CONFIRMED : дубли результатов / игнорировать
 
 note right of RESERVING
   RESERVED — состояние ресурса Seat,
@@ -38,8 +38,8 @@ note right of RESERVING
   TTL действует только до LockSeat.
 end note
 note bottom of FINALIZING_SEAT
-  Место уже LOCKED; оплата списана;
-  продажа считается завершённой
-  только после SeatConfirmed.
+  Место LOCKED либо уже SOLD;
+  оплата списана, билет выпущен.
+  Бронь подтверждается после SeatConfirmed.
 end note
 @enduml

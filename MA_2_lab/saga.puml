@@ -15,31 +15,25 @@ if (SeatReserved до дедлайна?) then (да)
   if (Оплата подтверждена?) then (да)
    :IssueTicket (ISSUING);
    if (TicketIssued получен?) then (да)
-   else (нет)
+   else (отказ или тайм-аут)
     :AbortTicketIssue (RESOLVING_TICKET);
     while (Результат неизвестен?) is (да)
-     :Повтор AbortTicketIssue;
+     :Повтор AbortTicketIssue с тем же ключом;
     endwhile (нет)
-    if (Билет существует?) then (да)
-    else (выпуск запрещён)
-     :RefundPayment (REFUNDING);
-     while (Возврат не подтверждён?) is (да)
-      :Повтор RefundPayment с тем же ключом;
-     endwhile (нет)
-     :ReleaseSeat (RELEASING);
-     while (Нет SeatReleased?) is (да)
-      :Повтор ReleaseSeat;
-     endwhile (нет)
-     :CancelBooking (CANCELLED);
-     stop
-    endif
    endif
-   :ConfirmSeat (FINALIZING_SEAT);
-   while (Нет SeatConfirmed?) is (да)
-    :Повтор ConfirmSeat;
-   endwhile (нет)
-   :ConfirmBooking (CONFIRMED);
-   stop
+   if (Билет существует?) then (да)
+    :ConfirmSeat (FINALIZING_SEAT);
+    while (Подтверждение продажи не получено?) is (да)
+     :Повтор ConfirmSeat с тем же ключом;
+    endwhile (нет)
+    :ConfirmBooking (CONFIRMED);
+    stop
+   else (выпуск запрещён)
+    :RefundPayment (REFUNDING);
+    while (Возврат не подтверждён?) is (да)
+     :Повтор RefundPayment с тем же ключом;
+    endwhile (нет)
+   endif
   else (окончательный отказ)
   endif
  else (отказ или тайм-аут)
@@ -47,8 +41,8 @@ if (SeatReserved до дедлайна?) then (да)
 else (отказ или тайм-аут)
 endif
 :ReleaseSeat (RELEASING)\nЗапрет поздних команд;
-while (Нет SeatReleased?) is (да)
- :Повтор ReleaseSeat;
+while (Освобождение не подтверждено?) is (да)
+ :Повтор ReleaseSeat с тем же ключом;
 endwhile (нет)
 :CancelBooking (CANCELLED);
 stop
