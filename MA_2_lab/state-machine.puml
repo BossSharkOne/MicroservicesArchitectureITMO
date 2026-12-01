@@ -2,28 +2,44 @@
 skinparam backgroundColor white
 skinparam shadowing false
 skinparam monochrome true
-skinparam nodesep 100
-skinparam ranksep 100
+skinparam nodesep 85
+skinparam ranksep 85
 hide empty description
+
 [*] --> RESERVING : CreateBooking / ReserveSeat
-RESERVING -down-> LOCKING : SeatReserved [до дедлайна] / LockSeat
-LOCKING -down-> PAYING : SeatLocked [до дедлайна] / ChargePayment
-PAYING -down-> ISSUING : PaymentCharged / IssueTicket
-ISSUING -down-> FINALIZING_SEAT : TicketIssued / ConfirmSeat
-FINALIZING_SEAT -down-> CONFIRMED : SeatConfirmed / ConfirmBooking
-ISSUING -right-> RESOLVING_TICKET : timeout или TicketRejected / AbortTicketIssue
-RESOLVING_TICKET -down-> REFUNDING : TicketIssueAborted / RefundPayment
-RESOLVING_TICKET --> FINALIZING_SEAT : TicketIssued / ConfirmSeat
+RESERVING --> LOCKING : SeatReserved [до дедлайна] / LockSeat
+LOCKING --> PAYING : SeatLocked [до дедлайна] / ChargePayment
+PAYING --> ISSUING : PaymentCharged / IssueTicket
+ISSUING --> FINALIZING_SEAT : TicketIssued / ConfirmSeat
+FINALIZING_SEAT --> CONFIRMED : SeatConfirmed / ConfirmBooking
+
 RESERVING --> RELEASING : SeatRejected или deadline / ReleaseSeat
 LOCKING --> RELEASING : SeatLockRejected или deadline / ReleaseSeat
 PAYING --> RELEASING : PaymentRejected / ReleaseSeat
-REFUNDING -down-> RELEASING : PaymentRefunded / ReleaseSeat
-RELEASING -down-> CANCELLED : SeatReleased / CancelBooking
-PAYING : timeout / retry ChargePayment
-RESOLVING_TICKET : timeout / retry AbortTicketIssue
-REFUNDING : timeout / retry RefundPayment
-FINALIZING_SEAT : timeout / retry ConfirmSeat
-RELEASING : timeout / retry ReleaseSeat
-RELEASING : поздние SeatReserved, SeatLocked / игнорировать
+ISSUING --> RESOLVING_TICKET : TicketRejected или timeout / AbortTicketIssue
+RESOLVING_TICKET --> FINALIZING_SEAT : TicketIssued / ConfirmSeat
+RESOLVING_TICKET --> REFUNDING : TicketIssueAborted / RefundPayment
+REFUNDING --> RELEASING : PaymentRefunded / ReleaseSeat
+RELEASING --> CANCELLED : SeatReleased / CancelBooking
+
+PAYING : timeout / повтор ChargePayment с тем же operationId и сверка
+RESOLVING_TICKET : timeout / повтор AbortTicketIssue
+REFUNDING : timeout / повтор RefundPayment с тем же operationId
+FINALIZING_SEAT : timeout / повтор ConfirmSeat с тем же operationId
+RELEASING : timeout / повтор ReleaseSeat с тем же operationId
+
+RELEASING : поздние SeatReserved/SeatLocked / не менять Saga; Seat обеспечивает fencing
 CANCELLED : поздние результаты / игнорировать
+CONFIRMED : дубли результатов / вернуть сохранённый результат
+
+note right of RESERVING
+  RESERVED — состояние ресурса Seat,
+  а не состояние Saga в Booking.
+  TTL действует только до LockSeat.
+end note
+note bottom of FINALIZING_SEAT
+  Место уже LOCKED; оплата списана;
+  продажа считается завершённой
+  только после SeatConfirmed.
+end note
 @enduml
