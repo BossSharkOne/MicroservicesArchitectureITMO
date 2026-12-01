@@ -15,10 +15,10 @@ RESERVING --> RELEASING : SeatRejected или deadline / ReleaseSeat
 PAYING --> PAYING : timeout / retry ChargePayment
 PAYING --> ISSUING : PaymentCharged / IssueTicket
 PAYING --> RELEASING : PaymentRejected / ReleaseSeat
-ISSUING --> CONFIRMED : TicketIssued
+ISSUING --> CONFIRMED : TicketIssued / ConfirmBooking
 ISSUING --> RESOLVING_TICKET : timeout или TicketRejected / AbortTicketIssue
 RESOLVING_TICKET --> RESOLVING_TICKET : timeout / retry AbortTicketIssue
-RESOLVING_TICKET --> CONFIRMED : TicketIssued
+RESOLVING_TICKET --> CONFIRMED : TicketIssued / ConfirmBooking
 RESOLVING_TICKET --> REFUNDING : TicketIssueAborted / RefundPayment
 REFUNDING --> REFUNDING : timeout или ошибка / retry RefundPayment
 REFUNDING --> RELEASING : PaymentRefunded / ReleaseSeat

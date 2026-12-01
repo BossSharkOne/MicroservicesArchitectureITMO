@@ -40,7 +40,7 @@ alt Резервирование подтверждено до дедлайна
   alt Билет подтвержден
    T ->> Q: TicketIssued
    Q ->> B: TicketIssued
-   B -> B: CONFIRMED
+   B -> B: ConfirmBooking (CONFIRMED)
   else Ticket недоступен / результат неизвестен
    B -> B: RESOLVING_TICKET
    loop До достоверного результата
@@ -51,7 +51,7 @@ alt Резервирование подтверждено до дедлайна
    alt Билет уже выпущен
     T ->> Q: TicketIssued
     Q ->> B: TicketIssued
-    B -> B: CONFIRMED
+    B -> B: ConfirmBooking (CONFIRMED)
    else Выпуск запрещен
     T ->> Q: TicketIssueAborted
     Q ->> B: TicketIssueAborted
@@ -70,20 +70,28 @@ alt Резервирование подтверждено до дедлайна
   B -> B: RELEASING
  end
 else Отказ резервирования или timeout
- B -> B: RELEASING
- opt Запоздалый SeatReserved
-  S ->> Q: SeatReserved
-  Q ->> B: SeatReserved
-  B -> B: Не начинать оплату
+ opt Явный отказ резервирования
+  S ->> Q: SeatRejected
+  Q ->> B: SeatRejected
  end
+ B -> B: RELEASING
 end
 opt Состояние RELEASING
  B ->> Q: ReleaseSeat
+ opt Запоздалый SeatReserved
+  S ->> Q: SeatReserved
+  Q ->> B: SeatReserved
+  B -> B: Игнорировать; не начинать оплату
+ end
  Q ->> S: ReleaseSeat
  S -> S: Освободить свой резерв и\nзапретить позднее резервирование
  S ->> Q: SeatReleased
  Q ->> B: SeatReleased
  B -> B: CancelBooking (CANCELLED)
+ opt Запоздалый SeatReserved после отмены
+  Q ->> B: SeatReserved
+  B -> B: Игнорировать устаревший результат
+ end
 end
 note over B,T
 При отсутствии подтверждения компенсации:
