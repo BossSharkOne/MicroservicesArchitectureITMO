@@ -3,18 +3,12 @@ skinparam backgroundColor #FFFFFF
 skinparam shadowing false
 skinparam defaultFontName SansSerif
 skinparam defaultFontSize 16
-skinparam defaultFontColor #202020
 skinparam ArrowColor #222222
-skinparam ArrowThickness 1
-skinparam ParticipantPadding 26
 skinparam sequence {
  ParticipantBackgroundColor #F5F5F5
  ParticipantBorderColor #222222
- ActorBackgroundColor #FFFFFF
- ActorBorderColor #222222
- LifeLineBorderColor #222222
+ LifeLineBorderColor #333333
  LifeLineBackgroundColor #D0D0D0
- LifeLineBorderThickness 2
  GroupBorderColor #555555
  GroupBackgroundColor #FFFFFF
 }
@@ -24,42 +18,43 @@ participant Booking as B
 participant Seat as S
 participant Payment as P
 participant Ticket as T
+note over B,T: Межсервисные сообщения идут через брокер; повторы с тем же operationId.
 C -> B: POST /bookings (Idempotency-Key)
 activate B
-B -> B: CreateBooking + Outbox\nRESERVING
+B -> B: CreateBooking / RESERVING + Outbox
 B --> C: 202 Accepted, bookingId
 deactivate B
 B ->> S: ReserveSeat
 activate S
-S -> S: Атомарно занять место
+S -> S: Создать резерв RESERVED с TTL
 S ->> B: SeatReserved
 deactivate S
-B -> B: Начать локальную обработку
-activate B
+B -> B: LOCKING + Outbox
+B ->> S: LockSeat
+activate S
+S -> S: Проверить владельца и TTL; LOCKED
+S ->> B: SeatLocked
+deactivate S
 B -> B: PAYING + Outbox
-deactivate B
 B ->> P: ChargePayment
 activate P
-P -> P: Списание с ключом операции
+P -> P: Списание с устойчивым ключом
 P ->> B: PaymentCharged
 deactivate P
-B -> B: Начать локальную обработку
-activate B
 B -> B: ISSUING + Outbox
-deactivate B
 B ->> T: IssueTicket
 activate T
-T -> T: Сохранить электронный билет
+T -> T: Атомарно создать билет
 T ->> B: TicketIssued
 deactivate T
-B -> B: Начать локальную обработку
-activate B
-B -> B: ConfirmBooking\nCONFIRMED
-deactivate B
-C -> B: GET /bookings/{bookingId}
-activate B
-B --> C: CONFIRMED
-deactivate B
+B -> B: FINALIZING_SEAT + Outbox
+B ->> S: ConfirmSeat
+activate S
+S -> S: LOCKED → SOLD
+S ->> B: SeatConfirmed
+deactivate S
+B -> B: ConfirmBooking / CONFIRMED
+note over B,T: При отсутствии подтверждения ReleaseSeat, RefundPayment или ConfirmSeat — повтор и сверка; состояние сохраняется.
 @enduml
 
 @startuml sequence-ticket
@@ -67,210 +62,14 @@ skinparam backgroundColor #FFFFFF
 skinparam shadowing false
 skinparam defaultFontName SansSerif
 skinparam defaultFontSize 16
-skinparam defaultFontColor #202020
 skinparam ArrowColor #222222
-skinparam ArrowThickness 1
-skinparam ParticipantPadding 26
 skinparam sequence {
  ParticipantBackgroundColor #F5F5F5
  ParticipantBorderColor #222222
- ActorBackgroundColor #FFFFFF
- ActorBorderColor #222222
- LifeLineBorderColor #222222
+ LifeLineBorderColor #333333
  LifeLineBackgroundColor #D0D0D0
- LifeLineBorderThickness 2
  GroupBorderColor #555555
  GroupBackgroundColor #FFFFFF
-}
-hide footbox
-participant Booking as B
-participant Seat as S
-participant Payment as P
-participant Ticket as T
-note over B,T: Предусловие: ISSUING; место занято, оплата списана
-B ->> T: IssueTicket
-... Дедлайн выпуска ...
-B -> B: Тайм-аут выпуска билета
-activate B
-B -> B: RESOLVING_TICKET + Outbox
-deactivate B
-B ->> T: AbortTicketIssue
-loop Пока результат неизвестен
- B ->> T: AbortTicketIssue (тот же operationId)
-end
-T -> T: Начать локальную обработку
-activate T
-T -> T: Проверить билет или\nатомарно запретить выпуск
-deactivate T
-alt Билет уже выпущен
- T ->> B: TicketIssued
- activate B
- B -> B: ConfirmBooking / CONFIRMED
- deactivate B
-else Выпуск запрещён
- T ->> B: TicketIssueAborted
- activate B
- B -> B: REFUNDING + Outbox
- deactivate B
- B ->> P: RefundPayment
- activate P
- P -> P: Возврат с ключом операции
- P ->> B: PaymentRefunded
- deactivate P
- B -> B: Начать локальную обработку
- activate B
- B -> B: RELEASING + Outbox
- deactivate B
- B ->> S: ReleaseSeat
- activate S
- S -> S: Освободить резерв и запретить повтор
- S ->> B: SeatReleased
- deactivate S
- B -> B: Начать локальную обработку
- activate B
- B -> B: CancelBooking / CANCELLED
- deactivate B
-end
-@enduml
-
-@startuml sequence-seat
-skinparam backgroundColor #FFFFFF
-skinparam shadowing false
-skinparam defaultFontName SansSerif
-skinparam defaultFontSize 16
-skinparam defaultFontColor #202020
-skinparam ArrowColor #222222
-skinparam ArrowThickness 1
-skinparam ParticipantPadding 26
-skinparam sequence {
- ParticipantBackgroundColor #F5F5F5
- ParticipantBorderColor #222222
- ActorBackgroundColor #FFFFFF
- ActorBorderColor #222222
- LifeLineBorderColor #222222
- LifeLineBackgroundColor #D0D0D0
- LifeLineBorderThickness 2
- GroupBorderColor #555555
- GroupBackgroundColor #FFFFFF
-}
-hide footbox
-participant Booking as B
-participant Seat as S
-note over B,S: Предусловие: RESERVING
-B ->> S: ReserveSeat
-activate S
-S -> S: Атомарно занять место
-deactivate S
-... Ответ задержан брокером; дедлайн истёк ...
-B -> B: Тайм-аут резервирования
-activate B
-B -> B: RELEASING + Outbox
-deactivate B
-B ->> S: ReleaseSeat
-S ->> B: SeatReserved (запоздалый)
-activate B
-B -> B: Игнорировать; оплату не запускать
-deactivate B
-S -> S: Начать локальную обработку
-activate S
-S -> S: Освободить свой резерв\nи запретить поздний ReserveSeat
-S ->> B: SeatReleased
-deactivate S
-B -> B: Начать локальную обработку
-activate B
-B -> B: CancelBooking / CANCELLED
-deactivate B
-opt Поздний дубль после отмены
- S ->> B: SeatReserved
- activate B
- B -> B: Игнорировать
- deactivate B
-end
-@enduml
-
-@startuml sequence-payment
-skinparam backgroundColor #FFFFFF
-skinparam shadowing false
-skinparam defaultFontName SansSerif
-skinparam defaultFontSize 16
-skinparam defaultFontColor #202020
-skinparam ArrowColor #222222
-skinparam ArrowThickness 1
-skinparam ParticipantPadding 26
-skinparam sequence {
- ParticipantBackgroundColor #F5F5F5
- ParticipantBorderColor #222222
- ActorBackgroundColor #FFFFFF
- ActorBorderColor #222222
- LifeLineBorderColor #222222
- LifeLineBackgroundColor #D0D0D0
- LifeLineBorderThickness 2
- GroupBorderColor #555555
- GroupBackgroundColor #FFFFFF
-}
-hide footbox
-participant Booking as B
-participant Seat as S
-participant Payment as P
-participant Ticket as T
-note over B,T: Предусловие: PAYING; место зарезервировано
-B ->> P: ChargePayment
-activate P
-P -> P: Списание у провайдера
-deactivate P
-... Подтверждение потеряно ...
-loop Пока результат неизвестен
- B ->> P: ChargePayment (тот же operationId)
- activate P
- P -> P: Сверить результат у провайдера
- deactivate P
-end
-alt Списание подтверждено
- P ->> B: PaymentCharged
- activate B
- B -> B: ISSUING + Outbox
- deactivate B
- B ->> T: IssueTicket
-else Окончательный отказ без позднего списания
- P ->> B: PaymentRejected
- activate B
- B -> B: RELEASING + Outbox
- deactivate B
- B ->> S: ReleaseSeat
- activate S
- S -> S: Освободить резерв и запретить повтор
- S ->> B: SeatReleased
- deactivate S
- B -> B: Начать локальную обработку
- activate B
- B -> B: CancelBooking / CANCELLED
- deactivate B
-end
-@enduml
-
-@startuml sequence-full
-skinparam backgroundColor #FFFFFF
-skinparam monochrome false
-skinparam defaultFontColor #202020
-skinparam shadowing false
-skinparam defaultFontName SansSerif
-skinparam defaultFontSize 15
-skinparam ArrowColor #222222
-skinparam ArrowThickness 1
-skinparam ParticipantPadding 24
-skinparam BoxPadding 10
-skinparam NoteBackgroundColor #F4F4F4
-skinparam NoteBorderColor #555555
-skinparam sequence {
-  ParticipantBackgroundColor #F5F5F5
-  ParticipantBorderColor #333333
-  ActorBorderColor #333333
-  LifeLineBorderColor #222222
-  LifeLineBackgroundColor #D9D9D9
-  LifeLineBorderThickness 2
-  GroupBackgroundColor #FFFFFF
-  GroupHeaderFontSize 14
-  MessageAlign center
 }
 hide footbox
 actor Client as C
@@ -278,129 +77,295 @@ participant Booking as B
 participant Seat as S
 participant Payment as P
 participant Ticket as T
-note over B,T
-Каждый сервис: собственная БД, локальная транзакция,
-Inbox/Outbox. Стрелки между сервисами обозначают сообщения через брокер.
-Повторы используют тот же operationId.
-end note
+note over B,T: Межсервисные сообщения идут через брокер; повторы с тем же operationId.
+note over B,T: ISSUING; место LOCKED, оплата списана
+B ->> T: IssueTicket
+... Тайм-аут ...
+B -> B: RESOLVING_TICKET + Outbox
+B ->> T: AbortTicketIssue
+loop Пока результат неизвестен
+B ->> T: AbortTicketIssue (тот же operationId)
+end
+T -> T: Атомарно проверить билет или запретить выпуск
+alt Билет существует
+T ->> B: TicketIssued
+B -> B: FINALIZING_SEAT + Outbox
+B ->> S: ConfirmSeat
+activate S
+S -> S: LOCKED → SOLD
+S ->> B: SeatConfirmed
+deactivate S
+B -> B: ConfirmBooking / CONFIRMED
+else Выпуск запрещён
+T ->> B: TicketIssueAborted
+B -> B: REFUNDING + Outbox
+B ->> P: RefundPayment
+activate P
+P -> P: Возврат с отдельным ключом
+P ->> B: PaymentRefunded
+deactivate P
+B -> B: RELEASING + Outbox
+B ->> S: ReleaseSeat
+activate S
+S -> S: Освободить свой резерв; запретить поздние команды
+S ->> B: SeatReleased
+deactivate S
+B -> B: CancelBooking / CANCELLED
+end
+note over B,T: При отсутствии подтверждения ReleaseSeat, RefundPayment или ConfirmSeat — повтор и сверка; состояние сохраняется.
+@enduml
+
+@startuml sequence-seat
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName SansSerif
+skinparam defaultFontSize 16
+skinparam ArrowColor #222222
+skinparam sequence {
+ ParticipantBackgroundColor #F5F5F5
+ ParticipantBorderColor #222222
+ LifeLineBorderColor #333333
+ LifeLineBackgroundColor #D0D0D0
+ GroupBorderColor #555555
+ GroupBackgroundColor #FFFFFF
+}
+hide footbox
+actor Client as C
+participant Booking as B
+participant Seat as S
+participant Payment as P
+participant Ticket as T
+note over B,T: Межсервисные сообщения идут через брокер; повторы с тем же operationId.
+alt Поздний SeatReserved
+B ->> S: ReserveSeat
+S -> S: RESERVED; сохранить expiresAt
+... Дедлайн Booking истёк ...
+B -> B: RELEASING + Outbox
+B ->> S: ReleaseSeat
+S ->> B: SeatReserved (поздний)
+B -> B: Игнорировать; LockSeat и оплату не запускать
+S -> S: Освободить свой резерв, даже если TTL уже истёк; запретить поздние команды
+S ->> B: SeatReleased
+B -> B: CancelBooking / CANCELLED
+else TTL истёк до LockSeat
+B ->> S: ReserveSeat
+activate S
+S -> S: Создать резерв RESERVED с TTL
+S ->> B: SeatReserved
+deactivate S
+S -> S: TTL истёк; освободить RESERVED
+B -> B: LOCKING + Outbox
+B ->> S: LockSeat
+S -> S: Проверить TTL и владельца
+S ->> B: SeatLockRejected
+B -> B: RELEASING + Outbox
+B ->> S: ReleaseSeat
+activate S
+S -> S: Освободить свой резерв; запретить поздние команды
+S ->> B: SeatReleased
+deactivate S
+B -> B: CancelBooking / CANCELLED
+else Тайм-аут LockSeat
+B ->> S: ReserveSeat
+activate S
+S -> S: Создать резерв RESERVED с TTL
+S ->> B: SeatReserved
+deactivate S
+B -> B: LOCKING + Outbox
+B ->> S: LockSeat
+... Дедлайн ...
+B -> B: RELEASING + Outbox
+B ->> S: ReleaseSeat
+activate S
+S -> S: Освободить свой резерв; запретить поздние команды
+S ->> B: SeatReleased
+deactivate S
+B -> B: CancelBooking / CANCELLED
+end
+note over B,T: При отсутствии подтверждения ReleaseSeat, RefundPayment или ConfirmSeat — повтор и сверка; состояние сохраняется.
+@enduml
+
+@startuml sequence-payment
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName SansSerif
+skinparam defaultFontSize 16
+skinparam ArrowColor #222222
+skinparam sequence {
+ ParticipantBackgroundColor #F5F5F5
+ ParticipantBorderColor #222222
+ LifeLineBorderColor #333333
+ LifeLineBackgroundColor #D0D0D0
+ GroupBorderColor #555555
+ GroupBackgroundColor #FFFFFF
+}
+hide footbox
+actor Client as C
+participant Booking as B
+participant Seat as S
+participant Payment as P
+participant Ticket as T
+note over B,T: Межсервисные сообщения идут через брокер; повторы с тем же operationId.
+note over B,T: Место LOCKED; оплата ещё не подтверждена
+B -> B: PAYING + Outbox
+B ->> P: ChargePayment
+P -> P: Списание у провайдера
+... Результат не получен ...
+loop Пока результат неизвестен
+B ->> P: ChargePayment (тот же operationId)
+P -> P: Сверить результат у провайдера
+end
+alt Оплата подтверждена
+P ->> B: PaymentCharged
+B -> B: ISSUING + Outbox
+B ->> T: IssueTicket
+activate T
+T -> T: Атомарно создать билет
+T ->> B: TicketIssued
+deactivate T
+B -> B: FINALIZING_SEAT + Outbox
+B ->> S: ConfirmSeat
+activate S
+S -> S: LOCKED → SOLD
+S ->> B: SeatConfirmed
+deactivate S
+B -> B: ConfirmBooking / CONFIRMED
+else Окончательный отказ
+P ->> B: PaymentRejected
+B -> B: RELEASING + Outbox
+B ->> S: ReleaseSeat
+activate S
+S -> S: Освободить свой резерв; запретить поздние команды
+S ->> B: SeatReleased
+deactivate S
+B -> B: CancelBooking / CANCELLED
+end
+note over B,T: При отсутствии подтверждения ReleaseSeat, RefundPayment или ConfirmSeat — повтор и сверка; состояние сохраняется.
+@enduml
+
+@startuml sequence-full
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName SansSerif
+skinparam defaultFontSize 16
+skinparam ArrowColor #222222
+skinparam sequence {
+ ParticipantBackgroundColor #F5F5F5
+ ParticipantBorderColor #222222
+ LifeLineBorderColor #333333
+ LifeLineBackgroundColor #D0D0D0
+ GroupBorderColor #555555
+ GroupBackgroundColor #FFFFFF
+}
+hide footbox
+actor Client as C
+participant Booking as B
+participant Seat as S
+participant Payment as P
+participant Ticket as T
+note over B,T: Межсервисные сообщения идут через брокер; повторы с тем же operationId.
 C -> B: POST /bookings (Idempotency-Key)
 activate B
-B -> B: CreateBooking + Outbox (RESERVING)
+B -> B: CreateBooking / RESERVING + Outbox
 B --> C: 202 Accepted, bookingId
 deactivate B
 B ->> S: ReserveSeat
-alt Резервирование подтверждено до дедлайна
- S -> S: Начать локальную обработку
- activate S
- S -> S: Атомарно занять место
- deactivate S
- S ->> B: SeatReserved
- activate B
- B -> B: PAYING
- deactivate B
- B ->> P: ChargePayment
- activate P
- P -> P: Списание с ключом операции
- deactivate P
- opt Ответ оплаты потерян / timeout
-  loop До достоверного результата
-   B ->> P: ChargePayment (тот же operationId)
-   activate P
-   P -> P: Проверить результат у провайдера
-   deactivate P
-  end
- end
- alt Оплата подтверждена
-  P ->> B: PaymentCharged
-  activate B
-  B -> B: ISSUING
-  deactivate B
-  B ->> T: IssueTicket
-  alt Билет подтвержден
-   T -> T: Начать локальную обработку
-   activate T
-   T -> T: Сохранить электронный билет
-   T ->> B: TicketIssued
-   deactivate T
-   B -> B: Начать локальную обработку
-   activate B
-   B -> B: ConfirmBooking (CONFIRMED)
-   deactivate B
-  else Ticket недоступен / результат неизвестен
-   B -> B: Тайм-аут выпуска билета
-   activate B
-   B -> B: RESOLVING_TICKET
-   deactivate B
-   B ->> T: AbortTicketIssue
-   loop При отсутствии достоверного результата
-    B ->> T: AbortTicketIssue (тот же operationId)
-   end
-   T -> T: Начать локальную обработку
-   activate T
-   T -> T: Атомарно: проверить билет\nили запретить выпуск
-   deactivate T
-   alt Билет уже выпущен
-    T ->> B: TicketIssued
-    activate B
-    B -> B: ConfirmBooking (CONFIRMED)
-    deactivate B
-   else Выпуск запрещен
-    T ->> B: TicketIssueAborted
-    activate B
-    B -> B: REFUNDING
-    deactivate B
-    B ->> P: RefundPayment
-    activate P
-    P -> P: Возврат с ключом операции
-    deactivate P
-    P ->> B: PaymentRefunded
-    activate B
-    B -> B: RELEASING
-    deactivate B
-   end
-  end
- else Окончательный отказ оплаты
-  P ->> B: PaymentRejected
-  activate B
-  B -> B: RELEASING
-  deactivate B
- end
-else Отказ резервирования или timeout
- opt Явный отказ резервирования
-  S ->> B: SeatRejected
- end
- B -> B: Начать локальную обработку
- activate B
- B -> B: RELEASING
- deactivate B
+alt SeatReserved до дедлайна
+S -> S: RESERVED с TTL
+S ->> B: SeatReserved
+B -> B: LOCKING + Outbox
+B ->> S: LockSeat
+alt SeatLocked до дедлайна
+S -> S: Атомарно проверить TTL; LOCKED
+S ->> B: SeatLocked
+B -> B: PAYING + Outbox
+B ->> P: ChargePayment
+opt Результат оплаты неизвестен
+loop До достоверного результата
+B ->> P: ChargePayment (тот же operationId)
+P -> P: Сверка у провайдера
 end
-opt Состояние RELEASING
- B ->> S: ReleaseSeat
- opt Запоздалый SeatReserved
-  S ->> B: SeatReserved
-  activate B
-  B -> B: Игнорировать; не начинать оплату
-  deactivate B
- end
- S -> S: Начать локальную обработку
- activate S
- S -> S: Освободить свой резерв и\nзапретить позднее резервирование
- deactivate S
- S ->> B: SeatReleased
- activate B
- B -> B: CancelBooking (CANCELLED)
- deactivate B
- opt Запоздалый SeatReserved после отмены
-  S ->> B: SeatReserved
-  activate B
-  B -> B: Игнорировать устаревший результат
-  deactivate B
- end
 end
-note over B,T
-При отсутствии подтверждения компенсации:
-повтор с прежним operationId; состояние сохраняется.
-end note
-C -> B: GET /bookings/{bookingId}
-B --> C: Текущий статус
+alt PaymentCharged
+P ->> B: PaymentCharged
+B -> B: ISSUING + Outbox
+B ->> T: IssueTicket
+alt TicketIssued
+T -> T: Создать билет
+T ->> B: TicketIssued
+B -> B: FINALIZING_SEAT + Outbox
+B ->> S: ConfirmSeat
+activate S
+S -> S: LOCKED → SOLD
+S ->> B: SeatConfirmed
+deactivate S
+B -> B: ConfirmBooking / CONFIRMED
+else Отказ или тайм-аут Ticket
+B -> B: RESOLVING_TICKET + Outbox
+B ->> T: AbortTicketIssue
+loop Пока результат неизвестен
+B ->> T: AbortTicketIssue (тот же operationId)
+end
+T -> T: Атомарно проверить билет или запретить выпуск
+alt Билет существует
+T ->> B: TicketIssued
+B -> B: FINALIZING_SEAT + Outbox
+B ->> S: ConfirmSeat
+activate S
+S -> S: LOCKED → SOLD
+S ->> B: SeatConfirmed
+deactivate S
+B -> B: ConfirmBooking / CONFIRMED
+else Выпуск запрещён
+T ->> B: TicketIssueAborted
+B -> B: REFUNDING + Outbox
+B ->> P: RefundPayment
+activate P
+P -> P: Возврат с отдельным ключом
+P ->> B: PaymentRefunded
+deactivate P
+B -> B: RELEASING + Outbox
+B ->> S: ReleaseSeat
+activate S
+S -> S: Освободить свой резерв; запретить поздние команды
+S ->> B: SeatReleased
+deactivate S
+B -> B: CancelBooking / CANCELLED
+end
+end
+else PaymentRejected
+P ->> B: PaymentRejected
+B -> B: RELEASING + Outbox
+B ->> S: ReleaseSeat
+activate S
+S -> S: Освободить свой резерв; запретить поздние команды
+S ->> B: SeatReleased
+deactivate S
+B -> B: CancelBooking / CANCELLED
+end
+else Отказ LockSeat или тайм-аут
+opt Явный отказ
+S ->> B: SeatLockRejected
+end
+B -> B: RELEASING + Outbox
+B ->> S: ReleaseSeat
+activate S
+S -> S: Освободить свой резерв; запретить поздние команды
+S ->> B: SeatReleased
+deactivate S
+B -> B: CancelBooking / CANCELLED
+end
+else Отказ ReserveSeat или тайм-аут
+opt Явный отказ
+S ->> B: SeatRejected
+end
+B -> B: RELEASING + Outbox
+B ->> S: ReleaseSeat
+activate S
+S -> S: Освободить свой резерв; запретить поздние команды
+S ->> B: SeatReleased
+deactivate S
+B -> B: CancelBooking / CANCELLED
+end
+note over B,T: При отсутствии подтверждения ReleaseSeat, RefundPayment или ConfirmSeat — повтор и сверка; состояние сохраняется.
 @enduml

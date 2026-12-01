@@ -1,58 +1,55 @@
 @startuml
-skinparam backgroundColor #FFFFFF
-skinparam monochrome true
-skinparam defaultFontColor #202020
+skinparam backgroundColor white
 skinparam shadowing false
-skinparam defaultFontName SansSerif
-skinparam defaultFontSize 15
-skinparam ArrowColor #333333
-skinparam NoteBackgroundColor #F4F4F4
-skinparam NoteBorderColor #555555
-skinparam sequence {
-  ParticipantBackgroundColor #F5F5F5
-  ParticipantBorderColor #333333
-  ActorBorderColor #333333
-  LifeLineBorderColor #777777
-  GroupBackgroundColor #FFFFFF
-  GroupHeaderFontSize 14
-  MessageAlign center
-}
+skinparam monochrome true
 start
 :CreateBooking (RESERVING);
-:ReserveSeat;
-if (Резервирование подтверждено до дедлайна?) then (да)
- :ChargePayment (PAYING);
- while (Результат оплаты неизвестен?) is (да)
-  :Повторить ChargePayment с тем же ключом;\nсверить результат у провайдера;
- endwhile (нет)
- if (Оплата подтверждена?) then (да)
-  :IssueTicket (ISSUING);
-  if (TicketIssued подтвержден?) then (да)
+:ReserveSeat (RESERVED с TTL);
+if (SeatReserved до дедлайна?) then (да)
+ :LockSeat (LOCKING);
+ if (SeatLocked до дедлайна?) then (да)
+  :ChargePayment (PAYING);
+  while (Результат оплаты неизвестен?) is (да)
+   :Повтор ChargePayment с тем же ключом и сверка;
+  endwhile (нет)
+  if (Оплата подтверждена?) then (да)
+   :IssueTicket (ISSUING);
+   if (TicketIssued получен?) then (да)
+   else (нет)
+    :AbortTicketIssue (RESOLVING_TICKET);
+    while (Результат неизвестен?) is (да)
+     :Повтор AbortTicketIssue;
+    endwhile (нет)
+    if (Билет существует?) then (да)
+    else (выпуск запрещён)
+     :RefundPayment (REFUNDING);
+     while (Возврат не подтверждён?) is (да)
+      :Повтор RefundPayment с тем же ключом;
+     endwhile (нет)
+     :ReleaseSeat (RELEASING);
+     while (Нет SeatReleased?) is (да)
+      :Повтор ReleaseSeat;
+     endwhile (нет)
+     :CancelBooking (CANCELLED);
+     stop
+    endif
+   endif
+   :ConfirmSeat (FINALIZING_SEAT);
+   while (Нет SeatConfirmed?) is (да)
+    :Повтор ConfirmSeat;
+   endwhile (нет)
    :ConfirmBooking (CONFIRMED);
    stop
-  else (нет)
-   :AbortTicketIssue (RESOLVING_TICKET);
-   while (Результат выпуска неизвестен?) is (да)
-    :Повторить AbortTicketIssue с тем же ключом;
-   endwhile (нет)
-   if (Билет уже выпущен?) then (да)
-    :ConfirmBooking (CONFIRMED);
-    stop
-   else (выпуск запрещен)
-    :RefundPayment (REFUNDING);
-    while (Возврат подтверждён?) is (нет)
-     :Повторить RefundPayment с тем же ключом;
-    endwhile (да)
-   endif
+  else (окончательный отказ)
   endif
- else (окончательный отказ)
+ else (отказ или тайм-аут)
  endif
-else (отказ или timeout)
+else (отказ или тайм-аут)
 endif
-:ReleaseSeat (RELEASING);\nЗапретить позднее резервирование;
-while (Резерв освобождён?) is (нет)
- :Повторить ReleaseSeat;
-endwhile (да)
+:ReleaseSeat (RELEASING)\nЗапрет поздних команд;
+while (Нет SeatReleased?) is (да)
+ :Повтор ReleaseSeat;
+endwhile (нет)
 :CancelBooking (CANCELLED);
 stop
 @enduml
