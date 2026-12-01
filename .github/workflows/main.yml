@@ -18,26 +18,38 @@ concurrency:
 
 jobs:
   render:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y plantuml graphviz imagemagick
+          sudo apt-get install -y graphviz imagemagick
+
+      - name: Download PlantUML
+        run: |
+          curl --fail --location --retry 3 \
+            https://github.com/plantuml/plantuml/releases/download/v1.2025.10/plantuml-1.2025.10.jar \
+            -o "$RUNNER_TEMP/plantuml.jar"
 
       - name: Check PlantUML syntax
         run: |
-          plantuml -version
           failed=0
 
           for file in MA_2_lab/*.puml; do
             echo "Checking $file"
 
-            if plantuml -stdrpt:1 -checkonly -charset UTF-8 "$file"; then
+            if java -jar "$RUNNER_TEMP/plantuml.jar" \
+              -stdrpt:1 -checkonly -charset UTF-8 "$file"; then
               echo "OK: $file"
             else
               echo "::error file=$file::PlantUML syntax error"
@@ -49,25 +61,35 @@ jobs:
 
       - name: Generate diagrams
         run: |
-          mkdir -p MA_2_lab/diagrams
+          mkdir -p "$RUNNER_TEMP/diagrams"
 
           for file in MA_2_lab/*.puml; do
-            echo "Rendering $file"
-            plantuml -stdrpt:1 -charset UTF-8 -tpng -o diagrams "$file"
+            java -Djava.awt.headless=true \
+              -DPLANTUML_LIMIT_SIZE=16384 \
+              -jar "$RUNNER_TEMP/plantuml.jar" \
+              -charset UTF-8 -tpng \
+              -o "$RUNNER_TEMP/diagrams" "$file"
           done
 
       - name: Validate and normalize images
         run: |
+          mkdir -p MA_2_lab/diagrams
+
           for name in sequence sequence-full sequence-ticket sequence-seat sequence-payment saga state-machine; do
-            file="MA_2_lab/diagrams/$name.png"
+            file="$RUNNER_TEMP/diagrams/$name.png"
 
             if [ ! -s "$file" ]; then
-              echo "::error::Missing diagram: $file"
+              echo "::error::Missing diagram: $name.png"
               exit 1
             fi
 
-            convert "$file" -background white -alpha remove -alpha off "$file"
-            echo "OK: $file"
+            convert "$file" \
+              -background white \
+              -alpha remove \
+              -alpha off \
+              "MA_2_lab/diagrams/$name.png"
+
+            echo "OK: $name.png"
           done
 
       - name: Commit diagrams
