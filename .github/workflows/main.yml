@@ -1,0 +1,45 @@
+
+name: Render PlantUML - Lab 2
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'MA_2_lab/**.puml'
+      - '.github/workflows/plantuml-lab2.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install PlantUML
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y plantuml graphviz
+
+      - name: Generate SVG diagrams
+        run: |
+          mkdir -p MA_2_lab/diagrams
+          plantuml -charset UTF-8 -tsvg -o diagrams MA_2_lab/*.puml
+          test -s MA_2_lab/diagrams/sequence.svg
+          test -s MA_2_lab/diagrams/saga.svg
+          test -s MA_2_lab/diagrams/state-machine.svg
+
+      - name: Commit generated diagrams
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add MA_2_lab/diagrams/
+          if ! git diff --cached --quiet; then
+            git commit -m "Update PlantUML diagrams"
+            git push
+          fi
